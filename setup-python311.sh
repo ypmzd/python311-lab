@@ -7,36 +7,62 @@ echo ""
 pkg update -y
 pkg install -y clang fftw libopenblas curl unzip make git
 
-# Inject Swap (optional but recommended)
-termux-swap create 2048
-termux-swap enable
+# Phase 2: Swap Injection (only if not active)
+if ! termux-swap status | grep -q "enabled"; then
+  echo "💾 Injecting swap..."
+  termux-swap create 2048
+  termux-swap enable
+else
+  echo "💾 Swap already enabled."
+fi
 
-# Clone Python Source
+# Phase 3: Environment Flags
+cat <<EOF > ~/env.sh
+export CFLAGS="-O2 -fPIC"
+export LDFLAGS="-lopenblas"
+export NPY_BLAS_ORDER="openblas"
+export NPY_LAPACK_ORDER="openblas"
+EOF
+
+if ! grep -q "source ~/env.sh" ~/.bashrc; then
+  echo 'source ~/env.sh' >> ~/.bashrc
+fi
+source ~/env.sh
+
+# Phase 4: Python Build
 cd ~
-git clone https://github.com/python/cpython.git -b 3.11 --depth=1
+if [ ! -d "cpython" ]; then
+  git clone https://github.com/python/cpython.git -b 3.11 --depth=1
+fi
 cd cpython
 ./configure --prefix=$HOME/.local/python311
 make -j$(nproc)
 make install
 
-# Inject pip
+# Phase 5: pip Injection
 curl -O https://bootstrap.pypa.io/get-pip.py
 ~/.local/python311/bin/python3.11 get-pip.py
 
-# Patch .bashrc
-echo 'export PATH="$HOME/.local/python311/bin:$PATH"' >> ~/.bashrc
+# Phase 6: Shell Patch
+if ! grep -q "$HOME/.local/python311/bin" ~/.bashrc; then
+  echo 'export PATH="$HOME/.local/python311/bin:$PATH"' >> ~/.bashrc
+fi
 source ~/.bashrc
 
-# Phase 2: Drop Launcher
+# Phase 7: ML Launcher Drop
 cat <<EOF > ~/ml-launch.sh
 #!/data/data/com.termux/files/usr/bin/bash
 echo "🧠 ML Launcher Activated — \$(date)"
+echo ""
+echo "📊 System Resources:"
 df -h /data/data/com.termux/files/usr | awk 'NR==2 {print "💾 Storage: "\$4" free / "\$2" total ("\$5" used)"}'
 MEM=\$(grep MemAvailable /proc/meminfo | awk '{print \$2 / 1024}')
 echo "🧠 RAM Available: \${MEM} MB"
-LOAD=\$(cat /proc/loadavg | awk '{print \$1", "\$2", "\$3}')
+LOAD=\$(uptime | awk -F'load average:' '{print \$2}' | sed 's/^ //')
 echo "⚡ CPU Load (1/5/15): \$LOAD"
+echo ""
 echo "🚀 Uptime: \$(uptime -p)"
+echo ""
 echo "🎯 Starting ML Task..."
 python3.11 -c "print('✅ ML Task Complete — placeholder logic')"
 echo "🏁 ML Task Finished — \$(date)"
